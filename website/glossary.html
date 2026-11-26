@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>术语表与速查 · 惯导从零</title>
+<meta name="description" content="惯性导航核心术语、关键公式速查与延伸阅读书目。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="glossary">
+<aside class="rail" aria-label="章节导轨"></aside>
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>07</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>REFERENCE · INDEX</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+  <div class="wrap wrap--narrow">
+    <header class="page-head">
+      <p class="kicker">CHAPTER 06 · REFERENCE</p>
+      <h1>术语表 · 公式速查 · 参考文献</h1>
+      <p class="lede">随时回来查阅。把这张表当成你推导时的“对照卡”。</p>
+    </header>
+
+    <article class="prose">
+
+      <h2 class="sec" id="terms"><span class="num">A</span>核心术语</h2>
+      <div class="glossary">
+        <div class="glossary__row"><div class="glossary__term">惯性导航 <span>INS</span></div><div class="glossary__def">不依赖外部信号的自主导航，通过积分 IMU 测量的角速度与比力，递推姿态、速度与位置。</div></div>
+        <div class="glossary__row"><div class="glossary__term">捷联 <span>Strapdown</span></div><div class="glossary__def">IMU 直接固连于载体，用数学计算代替物理稳定平台，在计算机里“建立”导航坐标系。</div></div>
+        <div class="glossary__row"><div class="glossary__term">比力 <span>Specific Force</span></div><div class="glossary__def">单位质量所受的非引力合力。加速度计的输出量，等于运动加速度减去重力加速度。</div></div>
+        <div class="glossary__row"><div class="glossary__term">方向余弦矩阵 <span>DCM</span></div><div class="glossary__def">3×3 正交矩阵，用于在两个坐标系之间投影向量，如 C<sub>b</sub><sup>n</sup> 把机体系向量转到导航系。</div></div>
+        <div class="glossary__row"><div class="glossary__term">四元数 <span>Quaternion</span></div><div class="glossary__def">用 4 个参数表示三维转动，无奇异、计算量小，是姿态递推的内部表示。</div></div>
+        <div class="glossary__row"><div class="glossary__term">欧拉角 <span>Euler Angles</span></div><div class="glossary__def">航向-俯仰-横滚（ZYX），直观易读，但在俯仰 ±90° 存在万向节死锁，仅适合输出。</div></div>
+        <div class="glossary__row"><div class="glossary__term">零偏 <span>Bias</span></div><div class="glossary__def">IMU 在零输入时输出的非零偏置。陀螺零偏引起姿态漂移，加速度计零偏引起位置二次漂移。</div></div>
+        <div class="glossary__row"><div class="glossary__term">尺度因子 <span>Scale Factor</span></div><div class="glossary__def">测量值与真值的比例误差，常与交叉耦合一起建模，用 ppm 表示。</div></div>
+        <div class="glossary__row"><div class="glossary__term">角/速度随机游走 <span>ARW / VRW</span></div><div class="glossary__def">描述白噪声强度的参数，单位分别为 °/√h 与 m/s/√h，反映积分后误差的增长速度。</div></div>
+        <div class="glossary__row"><div class="glossary__term">一阶高斯马尔科夫 <span>First-order GM</span></div><div class="glossary__def">相关噪声模型 ḃ = −b/T<sub>c</sub> + w，用于描述缓慢变化的零偏与尺度因子。</div></div>
+        <div class="glossary__row"><div class="glossary__term">舒勒周期 <span>Schuler Period</span></div><div class="glossary__def">T = 2π√(R/g) ≈ 84.4 min。重力反馈使水平误差呈周期性振荡而非发散。</div></div>
+        <div class="glossary__row"><div class="glossary__term">误差状态 <span>Error State</span></div><div class="glossary__def">真值与估计值之差。绕误差做线性化，可避免四元数归一化约束，线性化精度更高。</div></div>
+        <div class="glossary__row"><div class="glossary__term">φ 角模型 <span>Phi-angle</span></div><div class="glossary__def">姿态误差的一种定义（乘性），本项目采用，与讲义中的误差方程一致。</div></div>
+        <div class="glossary__row"><div class="glossary__term">松组合 <span>Loose Coupling</span></div><div class="glossary__def">以 GNSS 解算的位置/速度为观测与 INS 融合，结构简单，需要至少 4 颗卫星。</div></div>
+        <div class="glossary__row"><div class="glossary__term">紧组合 <span>Tight Coupling</span></div><div class="glossary__def">直接使用伪距/伪距率等原始观测，卫星数不足时仍可工作，抗遮挡更强。</div></div>
+        <div class="glossary__row"><div class="glossary__term">圆锥误差 <span>Coning</span></div><div class="glossary__def">两轴同时振动时，角增量简单相加产生的二阶姿态误差，需用叉乘项补偿。</div></div>
+        <div class="glossary__row"><div class="glossary__term">划桨误差 <span>Sculling</span></div><div class="glossary__def">加速度计与陀螺耦合振动造成的速度误差，用双子样交叉项补偿。</div></div>
+        <div class="glossary__row"><div class="glossary__term">杆臂 <span>Lever Arm</span></div><div class="glossary__def">GNSS 天线相对 IMU 的位置偏移，载体转动时需补偿两者的速度差。</div></div>
+        <div class="glossary__row"><div class="glossary__term">初始对准 <span>Initial Alignment</span></div><div class="glossary__def">确定初始姿态（及零偏）的过程。静止时可利用重力与地球自转完成自对准。</div></div>
+      </div>
+
+      <h2 class="sec" id="cheat"><span class="num">B</span>公式速查</h2>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>表达式</th></tr></thead>
+          <tbody>
+            <tr><td>姿态微分</td><td class="mono">q̇ = ½ q ⊗ [0, ω_nb^b]</td></tr>
+            <tr><td>角速度关系</td><td class="mono">ω_nb^b = ω_ib^b − C_n^b ω_in^n</td></tr>
+            <tr><td>导航系角速度</td><td class="mono">ω_in^n = ω_ie^n + ω_en^n</td></tr>
+            <tr><td>速度微分</td><td class="mono">v̇^n = C_b^n f^b − (2ω_ie^n + ω_en^n)×v^n + g^n</td></tr>
+            <tr><td>位置微分</td><td class="mono">L̇ = v_N/(R_M+h), λ̇ = v_E/((R_N+h)cosL)</td></tr>
+            <tr><td>曲率半径</td><td class="mono">R_M = a(1−e²)/(1−e²sin²L)^{3/2}</td></tr>
+            <tr><td>圆锥补偿（双子样）</td><td class="mono">φ = Δθ₁ + Δθ₂ + (1/12)Δθ₁×Δθ₂</td></tr>
+            <tr><td>划桨补偿（双子样）</td><td class="mono">ΔV_s = (1/12)(Δθ₁×ΔV₂ + ΔV₁×Δθ₂)</td></tr>
+            <tr><td>一阶 GM 离散</td><td class="mono">b_k = e^{−Δt/Tc} b_{k−1} + w_k</td></tr>
+            <tr><td>KF 增益</td><td class="mono">K = P⁻Hᵀ(HP⁻Hᵀ + R)⁻¹</td></tr>
+            <tr><td>离散转移</td><td class="mono">Φ ≈ I + FΔt + ½F²Δt²</td></tr>
+            <tr><td>位置量测</td><td class="mono">z_p = p_INS − p_GNSS, H_p = [I₃ 0]</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="sec" id="refs"><span class="num">C</span>参考文献与延伸阅读</h2>
+      <ul class="list">
+        <li>X. Niu, L. Wang, Q. Chen, H. Tang, Q. Zhang, T. Zhang. <em>KF-GINS: an open-sourced software for GNSS/INS integrated navigation</em>. GPS Solutions, 29(4): 202, 2025.</li>
+        <li>牛小骥, 陈起金, 张全. 《惯性导航原理与算法设计》. 武汉大学出版社, 2025.</li>
+        <li>牛小骥, 陈起金. 《惯性导航原理与 GNSS/INS 组合导航》课程讲义与视频. 武汉大学多源智能导航实验室（i2Nav）, 2022.</li>
+        <li>严恭敏, 翁浚. 《捷联惯导算法与组合导航原理》. 西北工业大学出版社, 2019.</li>
+        <li>E.-H. Shin. <em>Estimation Techniques for Low-Cost Inertial Navigation</em>. PhD thesis, University of Calgary, 2005.</li>
+        <li>P. G. Savage. <em>Strapdown Analytics, Part I</em>. Strapdown Associates, 2000.</li>
+        <li>D. Titterton, J. L. Weston. <em>Strapdown Inertial Navigation Technology</em>. IET, 2004.</li>
+        <li>P. D. Groves. <em>Principles of GNSS, Inertial, and Multi-sensor Integrated Navigation Systems</em>, 2nd ed. Artech House, 2013.</li>
+        <li>开源工程 KF-GINS 与 OB_GINS（基于图优化），武汉大学 i2Nav 团队，GPLv3。</li>
+      </ul>
+
+      <div class="callout callout--intuition">
+        <span class="callout__label">去处</span>
+        <p>读完并跑通本站内容后，建议推进三个方向：① 自己动手做初始对准（静基座自对准）；② 把松组合升级为紧组合；③ 用图优化方法实现批量估计（OB_GINS）。从零到工程，就剩这三步。</p>
+      </div>
+
+    </article>
+
+    <div class="pager">
+      <a href="practice.html"><span class="lbl">← 上一章</span><span class="ttl">动手实现 KF-GINS</span></a>
+      <a class="next" href="index.html"><span class="lbl">回到开头 →</span><span class="ttl">总览 / 学习路径</span></a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div><div class="mono">惯导 · 从零开始 / REFERENCE</div><div>内容仅供学习参考；实现与算法细节请以原始讲义与源码为准。</div></div>
+      <div><a href="index.html">返回首页 →</a></div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

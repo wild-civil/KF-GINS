@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>预备知识：坐标系与姿态 · 惯导从零</title>
+<meta name="description" content="惯性导航的参考系、WGS-84 地球模型、方向余弦矩阵、欧拉角与四元数，以及姿态表示的相互关系。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="basics">
+<aside class="rail" aria-label="章节导轨"></aside>
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>01</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>FRAME LOCKED · NED</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+  <div class="wrap wrap--narrow">
+    <header class="page-head">
+      <p class="kicker">CHAPTER 00 · FOUNDATION</p>
+      <h1>预备知识：<br>坐标系与姿态</h1>
+      <p class="lede">
+        惯性导航的一切计算，都在回答同一个问题：<b>“某个向量在哪个坐标系里、朝哪个方向、多大？”</b>
+        参考系与姿态表示选错了，后面所有的积分都会跟着错。这一章把地基打牢。
+      </p>
+    </header>
+
+    <article class="prose">
+
+      <h2 class="sec" id="what"><span class="num">0.1</span>惯性导航在做什么</h2>
+      <p>
+        想象你在一间没有窗户的车厢里，脚下有个加速度计，手上有个陀螺仪。车启动时你感到向后的推力，转弯时感到侧向的甩动，陀螺仪则记录你转过的角度。
+        如果从出发时刻的已知状态开始，把这些<strong>加速度对时间积分两次</strong>，就得到速度与位置；把角速度积分一次，就得到姿态。这就是惯性导航的全部直觉。
+      </p>
+      <div class="callout callout--intuition">
+        <span class="callout__label">直觉</span>
+        <p>INS 是一台“盲人计算器”：它不观测外界，只把自身感受到的运动累积起来。因此它<strong>短期极准、长期必漂</strong>——误差也被一起积分了。第 2 章起我们就在对付这件事。</p>
+      </div>
+
+      <h2 class="sec" id="frames"><span class="num">0.2</span>四个必须分清的参考系</h2>
+      <p>惯性导航里出现频率最高的四个坐标系，务必记住它们的定义与轴向：</p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>符号</th><th>名称</th><th>原点 / 轴向</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td>i 系</td><td>惯性坐标系</td><td>地心，轴指向恒星（不随地球自转）</td><td>牛顿定律成立的基准</td></tr>
+            <tr><td>e 系</td><td>地球坐标系</td><td>地心，随地球自转，Z 轴指向北极</td><td>经纬度坐标、地球自转 ω<sub>ie</sub></td></tr>
+            <tr><td>n 系</td><td>导航坐标系</td><td>载体所在点，<b>北-东-地（NED）</b></td><td>速度、位置、姿态的输出基准</td></tr>
+            <tr><td>b 系</td><td>机体坐标系</td><td>IMU 安装点，<b>前-右-下</b></td><td>陀螺与加速度计的原始测量</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        本项目采用 <strong>NED 导航系 + 前右下机体系</strong>，这与大多数航空惯导教材一致。注意：<em>地轴朝下</em>，所以静止时加速度计测到的比力在 D 轴约为 +g，而不是 −g。
+      </p>
+
+      <h3 class="sub">地球自转与导航系角速度</h3>
+      <p>地球自转角速度是惯性导航中的“背景场”，必须时刻补偿：</p>
+      <div class="formula">
+        <span class="v">ω</span><span class="sub">ie</span> <span class="op">=</span> 7.292115 × 10<sup class="sup">−5</sup> rad/s
+        <span class="tag">(0-1)</span>
+      </div>
+      <p>导航系相对惯性系的角速度由两部分组成：地球自转，以及载体在地球表面运动带来的“传输率”：</p>
+      <div class="formula">
+        <span class="v">ω</span><span class="sub">in</span><span class="sup">n</span>
+        <span class="op">=</span>
+        <span class="v">ω</span><span class="sub">ie</span><span class="sup">n</span>
+        <span class="op">+</span>
+        <span class="v">ω</span><span class="sub">en</span><span class="sup">n</span>
+        <span class="op">=</span>
+        [ <span class="v">ω</span><sub class="sub">ie</sub>cos L, 0, −<span class="v">ω</span><sub class="sub">ie</sub>sin L ]<sup class="sup">T</sup>
+        <span class="op">+</span>
+        [ <span class="v">v</span><sub class="sub">E</sub>/(R<sub class="sub">N</sub>+h), −<span class="v">v</span><sub class="sub">N</sub>/(R<sub class="sub">M</sub>+h), −<span class="v">v</span><sub class="sub">E</sub>tan L/(R<sub class="sub">N</sub>+h) ]<sup class="sup">T</sup>
+        <span class="tag">(0-2)</span>
+      </div>
+      <p>其中 L 为纬度，h 为椭球高，R<sub>M</sub>、R<sub>N</sub> 是下面要讲的曲率半径。这一项说明：<strong>你走得越快，导航系本身也在“转”</strong>，姿态更新必须把它扣掉。</p>
+
+      <h2 class="sec" id="earth"><span class="num">0.3</span>WGS-84 地球模型</h2>
+      <p>把地球当成圆球会让高精度导航产生系统误差。工程上使用 WGS-84 旋转椭球：长半轴 a = 6378137 m，扁率 f = 1/298.257223563，第一偏心率平方 e² = 2f − f²。</p>
+      <p>子午圈曲率半径 R<sub>M</sub> 与卯酉圈曲率半径 R<sub>N</sub> 决定了“纬度方向”和“经度方向”上 1 弧度对应多少米：</p>
+      <div class="formula">
+        R<sub class="sub">M</sub> <span class="op">=</span>
+        a(1 − e<sup class="sup">2</sup>) / (1 − e<sup class="sup">2</sup>sin<sup class="sup">2</sup>L)<sup class="sup">3/2</sup>
+        <span style="padding-left:2.4em"></span>
+        R<sub class="sub">N</sub> <span class="op">=</span>
+        a / (1 − e<sup class="sup">2</sup>sin<sup class="sup">2</sup>L)<sup class="sup">1/2</sup>
+        <span class="tag">(0-3)</span>
+      </div>
+      <p>于是位置的微分方程为：</p>
+      <div class="formula">
+        <span class="v">L̇</span> <span class="op">=</span> <span class="v">v</span><sub class="sub">N</sub>/(R<sub class="sub">M</sub>+h)
+        <span style="padding-left:1.6em"></span>
+        <span class="v">λ̇</span> <span class="op">=</span> <span class="v">v</span><sub class="sub">E</sub> / [(R<sub class="sub">N</sub>+h)cos L]
+        <span style="padding-left:1.6em"></span>
+        <span class="v">ḣ</span> <span class="op">=</span> −<span class="v">v</span><sub class="sub">D</sub>
+        <span class="tag">(0-4)</span>
+      </div>
+
+      <h2 class="sec" id="attitude"><span class="num">0.4</span>姿态的三种表示</h2>
+      <p>姿态描述的是机体系 b 相对导航系 n 的转动关系。三种表示各有用途，必须能互相换算。</p>
+
+      <h3 class="sub">方向余弦矩阵 C<sub>b</sub><sup>n</sup></h3>
+      <p>一个 3×3 正交矩阵，把 b 系向量投影到 n 系：v<sup>n</sup> = C<sub>b</sub><sup>n</sup> v<sup>b</sup>。它没有奇异点，但用 9 个数表示 3 个自由度，微分方程也较繁。</p>
+
+      <h3 class="sub">欧拉角（ZYX 顺序）</h3>
+      <p>工程最直观的表示：先绕 Z 转航向 ψ，再绕 Y 转俯仰 θ，最后绕 X 转横滚 φ。其方向余弦矩阵为：</p>
+      <div class="formula">
+        C<sub class="sub">b</sub><sup class="sup">n</sup> <span class="op">=</span>
+        R<sub class="sub">z</sub>(ψ) · R<sub class="sub">y</sub>(θ) · R<sub class="sub">x</sub>(φ)
+        <span class="tag">(0-5)</span>
+      </div>
+      <p>欧拉角在俯仰 ±90° 附近存在<strong>万向节死锁</strong>，不能直接用于大机动载体的姿态更新，只适合作输出与显示。</p>
+
+      <h3 class="sub">四元数 q</h3>
+      <p>惯性解算内部使用四元数 q = [q<sub>0</sub>, q<sub>1</sub>, q<sub>2</sub>, q<sub>3</sub>] 表示姿态，因为它只有 4 个参数、无奇异、更新计算量小。姿态更新时四元数按角速度微分：</p>
+      <div class="formula">
+        <span class="v">q̇</span><sub class="sub">b</sub><sup class="sup">n</sup> <span class="op">=</span>
+        ½ <span class="v">q</span><sub class="sub">b</sub><sup class="sup">n</sup> ⊗
+        [0, <span class="v">ω</span><sub class="sub">nb</sub><sup class="sup">b</sup>]<sup class="sup">T</sup>
+        <span style="padding-left:1.2em"></span>
+        <span class="v">ω</span><sub class="sub">nb</sub><sup class="sup">b</sup> <span class="op">=</span>
+        <span class="v">ω</span><sub class="sub">ib</sub><sup class="sup">b</sup> <span class="op">−</span>
+        C<sub class="sub">n</sub><sup class="sup">b</sup> <span class="v">ω</span><sub class="sub">in</sub><sup class="sup">n</sup>
+        <span class="tag">(0-6)</span>
+      </div>
+      <p>这里 ω<sub>ib</sub><sup>b</sup> 是陀螺仪的测量值，第二项扣掉了导航系的转动。记不住这个减号，结果会持续发散。</p>
+
+      <h3 class="sub">反对称矩阵：叉乘的矩阵写法</h3>
+      <p>后面到处出现 (ω×)，把它写成矩阵更方便推导：</p>
+      <div class="formula">
+        [<span class="v">ω</span>×] <span class="op">=</span>
+        [ 0  −ω<sub class="sub">z</sub>  ω<sub class="sub">y</sub> ; ω<sub class="sub">z</sub>  0  −ω<sub class="sub">x</sub> ; −ω<sub class="sub">y</sub>  ω<sub class="sub">x</sub>  0 ]
+        <span style="padding-left:1em;font-size:0.8em;color:#6d8090">使得 [ω×]v = ω × v</span>
+        <span class="tag">(0-7)</span>
+      </div>
+
+      <div class="demo" id="attDemo">
+        <div class="demo__head">
+          <span>INTERACTIVE · 姿态仪 / ATTITUDE INDICATOR</span>
+          <span class="live">拖动滑块 →</span>
+        </div>
+        <div class="demo__body">
+          <div class="attdemo">
+            <div class="attdemo__instrument">
+              <svg viewBox="0 0 200 200" role="img" aria-label="姿态仪演示">
+                <defs>
+                  <clipPath id="ballClip"><circle cx="100" cy="100" r="76"/></clipPath>
+                </defs>
+                <circle cx="100" cy="100" r="90" fill="none" stroke="#1d2b38" stroke-width="1"/>
+                <g clip-path="url(#ballClip)">
+                  <g id="attHorizon">
+                    <rect x="-80" y="-300" width="360" height="300" fill="#12314d"/>
+                    <rect x="-80" y="0" width="360" height="300" fill="#3a2a1c"/>
+                    <line x1="-80" y1="0" x2="280" y2="0" stroke="#e6eef5" stroke-width="1.4"/>
+                    <g stroke="#9fb4c6" stroke-width="1">
+                      <line x1="60" y1="-45" x2="140" y2="-45"/><line x1="70" y1="-22" x2="130" y2="-22"/>
+                      <line x1="60" y1="45" x2="140" y2="45"/><line x1="70" y1="22" x2="130" y2="22"/>
+                    </g>
+                    <g fill="#9fb4c6" font-family="ui-monospace, monospace" font-size="7">
+                      <text x="146" y="-42">20</text><text x="136" y="-19">10</text>
+                      <text x="146" y="48">20</text><text x="136" y="25">10</text>
+                    </g>
+                  </g>
+                </g>
+                <g id="attHeading">
+                  <g stroke="#6d8090" stroke-width="1">
+                    <line x1="100" y1="10" x2="100" y2="16"/>
+                    <line x1="163" y1="27" x2="159" y2="32"/>
+                    <line x1="190" y1="100" x2="184" y2="100"/>
+                    <line x1="163" y1="173" x2="159" y2="168"/>
+                    <line x1="100" y1="190" x2="100" y2="184"/>
+                    <line x1="37" y1="173" x2="41" y2="168"/>
+                    <line x1="10" y1="100" x2="16" y2="100"/>
+                    <line x1="37" y1="27" x2="41" y2="32"/>
+                  </g>
+                  <text x="100" y="26" fill="#ffb454" font-family="ui-monospace, monospace" font-size="8" text-anchor="middle">N</text>
+                </g>
+                <g id="attRollPointer" fill="#ffb454">
+                  <path d="M100 7 L104 15 L96 15 Z"/>
+                </g>
+                <g stroke="#e6eef5" stroke-width="1.6" fill="none">
+                  <path d="M48 100 L84 100 L90 106 L110 106 L116 100 L152 100"/>
+                  <circle cx="100" cy="100" r="2.4" fill="#ffb454" stroke="none"/>
+                </g>
+              </svg>
+            </div>
+            <div>
+              <div class="attdemo__readout">
+                <div class="readout-cell"><span>ROLL φ</span><b id="outRoll" class="amber">0.0°</b></div>
+                <div class="readout-cell"><span>PITCH θ</span><b id="outPitch" class="amber">0.0°</b></div>
+                <div class="readout-cell"><span>YAW ψ</span><b id="outYaw" class="amber">0.0°</b></div>
+                <div class="readout-cell"><span>QUATERNION</span><b id="outQ">[1.00, 0.00, 0.00, 0.00]</b></div>
+              </div>
+              <div class="readout-cell" style="margin-top:1px">
+                <span>方向余弦矩阵 C<sub>b</sub><sup>n</sup></span>
+                <b id="outC" style="white-space:pre;font-size:12px;line-height:1.75;display:block">[1.00 0.00 0.00]
+[0.00 1.00 0.00]
+[0.00 0.00 1.00]</b>
+              </div>
+              <div class="slider-row">
+                <label>横滚 ROLL<input type="range" id="slRoll" min="-60" max="60" value="0" step="1"><b>0°</b></label>
+                <label>俯仰 PITCH<input type="range" id="slPitch" min="-45" max="45" value="0" step="1"><b>0°</b></label>
+                <label>航向 YAW<input type="range" id="slYaw" min="0" max="360" value="0" step="1"><b>0°</b></label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p style="font-size:13px;color:#6d8090">
+        拖动滑块，姿态仪的地平线随横滚旋转、随俯仰平移，上方罗盘随航向转动；右侧同步给出四元数与方向余弦矩阵的数值。注意观察：横滚 90° 时 C 矩阵会变成什么样子。
+      </p>
+
+      <h2 class="sec" id="gravity"><span class="num">0.5</span>重力与比力</h2>
+      <p>
+        加速度计并不直接测量运动加速度，它测量的是<strong>比力</strong>（specific force）：单位质量所受的非引力合力。静止时加速度计读数约为 −g（沿 D 轴为正 g），因为支撑力在抵消重力。
+        导航方程中必须显式加上重力项：
+      </p>
+      <div class="formula">
+        <span class="v">v̇</span><sup class="sup">n</sup> <span class="op">=</span>
+        C<sub class="sub">b</sub><sup class="sup">n</sup> <span class="v">f</span><sup class="sup">b</sup>
+        <span class="op">−</span> (2<span class="v">ω</span><sub class="sub">ie</sub><sup class="sup">n</sup> + <span class="v">ω</span><sub class="sub">en</sub><sup class="sup">n</sup>) × <span class="v">v</span><sup class="sup">n</sup>
+        <span class="op">+</span> <span class="v">g</span><sup class="sup">n</sup>
+        <span class="tag">(0-8)</span>
+      </div>
+      <p>三项分别是：比力投影、哥氏力与牵连加速度修正、重力。这是第 1 章速度更新的核心，先记住形状即可。</p>
+
+      <div class="callout callout--warn">
+        <span class="callout__label">陷阱</span>
+        <p>最常见的初学者错误：把 <b>NED</b> 当成 <b>ENU</b>，或者把姿态矩阵的转置方向搞反。建议在纸上画一个“北-东-地”三轴，标注每个角的正方向，每次推导前先对照一遍。</p>
+      </div>
+
+    </article>
+
+    <div class="pager">
+      <a href="index.html"><span class="lbl">← 上一节</span><span class="ttl">总览 / 学习路径</span></a>
+      <a class="next" href="mechanization.html"><span class="lbl">下一章 →</span><span class="ttl">捷联惯导解算</span></a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div><div class="mono">惯导 · 从零开始 / CH.00</div><div>参考系约定：n 系为北-东-地，b 系为前-右-下。</div></div>
+      <div><a href="glossary.html">术语与参考文献 →</a></div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

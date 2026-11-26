@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>惯导从零 · 惯性导航深度学习</title>
+<meta name="description" content="从坐标系与姿态表示出发，逐层推导捷联惯导解算、IMU 误差建模、卡尔曼滤波与 GNSS/INS 组合导航，并以 KF-GINS 开源代码完成从理论到实现的闭环。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="home">
+<aside class="rail" aria-label="章节导轨"></aside>
+
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>00</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>SYSTEM READY · 200 Hz</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero__grid">
+        <div class="hero__copy">
+          <p class="kicker">INERTIAL NAVIGATION · FROM ZERO</p>
+          <h1>不给卫星信号，<br>也能知道自己<span class="fade">在哪。</span></h1>
+          <p class="hero__tagline">
+            惯性导航只靠陀螺仪与加速度计，用牛顿力学积分出姿态、速度与位置。
+            本站从一个向量开始，推完这套系统，最后把它写成可运行的 C++ 代码。
+          </p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="basics.html">从第 0 章开始 <span class="btn__arrow">→</span></a>
+            <a class="btn" href="practice.html">直接看实现</a>
+          </div>
+          <div class="hero__meta">
+            <div class="metric"><b>21</b><span>维误差状态</span></div>
+            <div class="metric"><b>200</b><span>Hz IMU</span></div>
+            <div class="metric"><b>7</b><span>章 · 完整链路</span></div>
+            <div class="metric"><b>EKF</b><span>松组合</span></div>
+          </div>
+        </div>
+
+        <div class="hero__scope">
+          <span class="corner tl"></span><span class="corner tr"></span>
+          <span class="corner bl"></span><span class="corner br"></span>
+          <span class="scope-label tl">TRAJECTORY / n-frame</span>
+          <span class="scope-label br">INS ● ONLINE</span>
+          <canvas id="heroCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 为什么 -->
+  <section class="section">
+    <div class="wrap">
+      <div class="section__head reveal">
+        <div>
+          <p class="kicker">WHY IT MATTERS</p>
+          <h2>为什么值得从零学一遍</h2>
+        </div>
+        <p>惯性导航把物理、数学与工程紧紧拧在一起</p>
+      </div>
+      <div class="prose reveal" style="max-width:72ch">
+        <p>
+          手机定位、无人机悬停、导弹制导、隧道里的自动驾驶——当卫星信号被遮挡，系统仍然需要知道自己在哪、朝哪、走多快。
+          <strong>惯性导航系统（INS）</strong>不依赖任何外部信号，它把陀螺仪测到的角速度与加速度计测到的比力，按力学模型一步步积分出来。
+        </p>
+        <p>
+          代价是：误差也会被一起积分。一颗陀螺仪 0.01°/h 的零偏，就能让航向在几十分钟里漂出可观的角度。
+          于是真正的问题不是“怎么积分”，而是<em>如何建模误差、如何用外部观测把它压回去</em>——这正是卡尔曼滤波与 GNSS/INS 组合导航要解决的事。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 章节 -->
+  <section class="section" style="padding-top:20px">
+    <div class="wrap">
+      <div class="section__head reveal">
+        <div>
+          <p class="kicker">CURRICULUM</p>
+          <h2>七章学习路径</h2>
+        </div>
+        <p>建议顺序阅读 · 每章配套公式、代码与自测</p>
+      </div>
+
+      <div class="card-grid reveal">
+        <a class="chapter-card" href="basics.html">
+          <span class="chapter-card__no">00 / FOUNDATION</span>
+          <h3>预备知识：坐标系与姿态</h3>
+          <p>惯性系、地球系、导航系与机体系；方向余弦矩阵、欧拉角、四元数；WGS-84 地球模型与重力。</p>
+          <span class="chapter-card__go">开始阅读 →</span>
+        </a>
+        <a class="chapter-card" href="mechanization.html">
+          <span class="chapter-card__no">01 / MECHANIZATION</span>
+          <h3>捷联惯导解算</h3>
+          <p>姿态、速度、位置三条微分方程；旋转矢量与四元数更新；圆锥误差与划桨误差的双子样补偿。</p>
+          <span class="chapter-card__go">开始阅读 →</span>
+        </a>
+        <a class="chapter-card" href="errors.html">
+          <span class="chapter-card__no">02 / ERROR MODEL</span>
+          <h3>IMU 误差建模</h3>
+          <p>零偏、尺度因子与交叉耦合；白噪声、随机游走与一阶高斯马尔科夫过程；如何写进滤波器。</p>
+          <span class="chapter-card__go">开始阅读 →</span>
+        </a>
+        <a class="chapter-card" href="kalman.html">
+          <span class="chapter-card__no">03 / ESTIMATION</span>
+          <h3>卡尔曼滤波</h3>
+          <p>从最小二乘到 KF，再到 EKF；误差状态、φ 角模型、21 维状态转移矩阵与反馈校正。</p>
+          <span class="chapter-card__go">开始阅读 →</span>
+        </a>
+        <a class="chapter-card" href="gnss-ins.html">
+          <span class="chapter-card__no">04 / FUSION</span>
+          <h3>GNSS/INS 组合导航</h3>
+          <p>松组合架构、量测方程与噪声阵；杆臂与时间同步；组合后误差为何被“拉住”不再漂移。</p>
+          <span class="chapter-card__go">开始阅读 →</span>
+        </a>
+        <a class="chapter-card" href="practice.html">
+          <span class="chapter-card__no">05 / PRACTICE</span>
+          <h3>动手实现 KF-GINS</h3>
+          <p>代码结构与关键类；编译运行与配置；用真值对比纯惯导与组合导航；调试与自测。</p>
+          <span class="chapter-card__go">开始阅读 →</span>
+        </a>
+      </div>
+
+      <div class="card-grid reveal" style="grid-template-columns:1fr;margin-top:1px">
+        <a class="chapter-card" href="glossary.html" style="min-height:0;flex-direction:row;align-items:center;gap:22px;flex-wrap:wrap">
+          <span class="chapter-card__no">06 / REFERENCE</span>
+          <h3 style="margin:0">术语表 · 公式速查 · 参考文献</h3>
+          <span class="chapter-card__go" style="margin-left:auto">查阅 →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 学习方式 -->
+  <section class="section">
+    <div class="wrap">
+      <div class="section__head reveal">
+        <div>
+          <p class="kicker">HOW TO USE</p>
+          <h2>这套站点怎么用</h2>
+        </div>
+      </div>
+      <div class="prose reveal">
+        <ul class="list">
+          <li><strong>先看直觉，再看公式。</strong>每个知识点先用一段话说明“为什么需要它”，再给出推导，避免公式悬空。</li>
+          <li><strong>动手画一遍坐标系。</strong>惯性导航里 90% 的符号错误，来自参考系和投影方向没对齐。第 0 章务必读慢。</li>
+          <li><strong>把误差当成主角。</strong>第 2、3 章占了整套系统的核心。学完应能回答：为什么纯惯导会漂？滤波器靠什么把它拉回来？</li>
+          <li><strong>跑通再谈优化。</strong>第 5 章给出可编译的工程与数据集，先用参考轨迹对照，再尝试调参。</li>
+        </ul>
+      </div>
+      <div class="callout callout--intuition reveal">
+        <span class="callout__label">先修</span>
+        <p>需要的基础：线性代数（矩阵、特征值）、微积分、刚体运动学，以及一点概率论。没有编程基础也能读前四章，第 5 章需要会 C++ 与 CMake。</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="pager reveal">
+      <div class="empty"></div>
+      <a class="next" href="basics.html">
+        <span class="lbl">下一章</span>
+        <span class="ttl">预备知识：坐标系与姿态 →</span>
+      </a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div>
+        <div class="mono">惯导 · 从零开始 / INS FROM ZERO</div>
+        <div>一套面向工程实践的中文惯性导航自学资料。理论部分参考武汉大学 i2Nav 团队《惯性导航原理与 GNSS/INS 组合导航》课程体系。</div>
+      </div>
+      <div>
+        实现对照：KF-GINS（GPLv3）<br>
+        <a href="glossary.html">术语与参考文献 →</a>
+      </div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

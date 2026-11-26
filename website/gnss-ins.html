@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GNSS/INS 组合导航 · 惯导从零</title>
+<meta name="description" content="GNSS/INS 松组合架构、位置与速度量测方程、量测噪声阵、杆臂补偿与时间同步，以及组合后误差的表现。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="gnss-ins">
+<aside class="rail" aria-label="章节导轨"></aside>
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>05</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>GNSS/INS · LOOSE COUPLED</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+  <div class="wrap wrap--narrow">
+    <header class="page-head">
+      <p class="kicker">CHAPTER 04 · FUSION</p>
+      <h1>GNSS/INS 组合导航</h1>
+      <p class="lede">
+        INS 短期稳、长期漂；GNSS 长期稳、短期跳。把两者的优点拼起来，
+        让滤波器用 GNSS 的位置观测去反推 IMU 的零偏——这就是组合导航。
+      </p>
+    </header>
+
+    <article class="prose">
+
+      <h2 class="sec" id="complement"><span class="num">4.1</span>互补的两个系统</h2>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>特性</th><th>INS（惯性导航）</th><th>GNSS（卫星导航）</th></tr></thead>
+          <tbody>
+            <tr><td>短期精度</td><td>极高（连续、平滑）</td><td>较低（噪声、跳变）</td></tr>
+            <tr><td>长期精度</td><td>差（误差积分漂移）</td><td>稳定（无累积误差）</td></tr>
+            <tr><td>输出频率</td><td>高（100–200 Hz）</td><td>低（1–20 Hz）</td></tr>
+            <tr><td>可用性</td><td>完全自主</td><td>需天空视野，易受遮挡/欺骗</td></tr>
+            <tr><td>姿态输出</td><td>有</td><td>无（单点定位）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>组合的核心不是简单平均，而是让滤波器<strong>估计 IMU 的零偏与尺度因子</strong>。一旦零偏被估计出来并反馈补偿，INS 自身也会变得更准，即使短暂失去 GNSS 也能维持。</p>
+
+      <h2 class="sec" id="arch"><span class="num">4.2</span>松组合架构</h2>
+      <p>松组合（loosely coupled）把 GNSS 解算出的位置/速度当作观测，与 INS 递推结果做差，送入 EKF。结构清晰，是入门首选。</p>
+
+      <div class="demo demo--flush">
+        <div class="demo__head"><span>SYSTEM DIAGRAM · 松组合回路</span><span class="live">闭环反馈</span></div>
+        <div style="padding:14px">
+          <svg viewBox="0 0 860 300" style="width:100%;height:auto;display:block" role="img" aria-label="GNSS/INS 松组合架构图">
+            <defs>
+              <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" fill="#43d9b4"/>
+              </marker>
+              <marker id="arA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" fill="#ffb454"/>
+              </marker>
+            </defs>
+            <g font-family="ui-monospace, monospace" font-size="12">
+              <rect x="20" y="46" width="150" height="58" fill="#0f1720" stroke="#1d2b38"/>
+              <text x="95" y="70" fill="#e6eef5" text-anchor="middle">IMU 原始数据</text>
+              <text x="95" y="88" fill="#6d8090" text-anchor="middle" font-size="10">Δθ / ΔV @200Hz</text>
+
+              <rect x="240" y="46" width="190" height="58" fill="#0f1720" stroke="#1d2b38"/>
+              <text x="335" y="70" fill="#e6eef5" text-anchor="middle">INS 机械编排</text>
+              <text x="335" y="88" fill="#6d8090" text-anchor="middle" font-size="10">姿态 · 速度 · 位置</text>
+
+              <rect x="500" y="46" width="180" height="58" fill="#12202b" stroke="#2a8d76"/>
+              <text x="590" y="70" fill="#43d9b4" text-anchor="middle">卡尔曼滤波 EKF</text>
+              <text x="590" y="88" fill="#6d8090" text-anchor="middle" font-size="10">21 维误差状态</text>
+
+              <rect x="740" y="46" width="100" height="58" fill="#0f1720" stroke="#1d2b38"/>
+              <text x="790" y="70" fill="#e6eef5" text-anchor="middle">导航结果</text>
+              <text x="790" y="88" fill="#6d8090" text-anchor="middle" font-size="10">PVA</text>
+
+              <rect x="240" y="196" width="190" height="58" fill="#0f1720" stroke="#1d2b38"/>
+              <text x="335" y="220" fill="#e6eef5" text-anchor="middle">GNSS 接收机</text>
+              <text x="335" y="238" fill="#6d8090" text-anchor="middle" font-size="10">位置 / 速度</text>
+
+              <line x1="170" y1="75" x2="236" y2="75" stroke="#43d9b4" stroke-width="1.4" marker-end="url(#ar)"/>
+              <line x1="430" y1="75" x2="496" y2="75" stroke="#43d9b4" stroke-width="1.4" marker-end="url(#ar)"/>
+              <line x1="680" y1="75" x2="736" y2="75" stroke="#43d9b4" stroke-width="1.4" marker-end="url(#ar)"/>
+              <line x1="335" y1="196" x2="335" y2="108" stroke="#43d9b4" stroke-width="1.4" marker-end="url(#ar)"/>
+              <line x1="430" y1="225" x2="496" y2="140" stroke="#43d9b4" stroke-width="1.4" marker-end="url(#ar)"/>
+              <text x="450" y="176" fill="#6d8090" font-size="10">量测 z</text>
+
+              <path d="M590 104 V272 H335 V108" fill="none" stroke="#ffb454" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arA)"/>
+              <text x="470" y="288" fill="#ffb454" font-size="10">误差反馈：零偏 / 尺度因子校正</text>
+
+              <text x="100" y="150" fill="#6d8090" font-size="10">高频递推</text>
+              <text x="520" y="150" fill="#6d8090" font-size="10">按 GNSS 时刻更新</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <h2 class="sec" id="meas"><span class="num">4.3</span>量测方程：把位置差写进 H</h2>
+      <p>设惯导给出的位置为 p<sub>INS</sub>，GNSS 给出的位置为 p<sub>GNSS</sub>，量测向量取两者之差：</p>
+      <div class="formula">
+        <span class="v">z</span><sub class="sub">p</sub> <span class="op">=</span>
+        <span class="v">p</span><sub class="sub">INS</sub> <span class="op">−</span> <span class="v">p</span><sub class="sub">GNSS</sub>
+        <span class="op">=</span>
+        <span class="v">H</span><sub class="sub">p</sub> δ<span class="v">x</span> <span class="op">+</span> <span class="v">v</span><sub class="sub">p</sub>
+        <span style="padding-left:1.4em"></span>
+        <span class="v">H</span><sub class="sub">p</sub> <span class="op">=</span> [ <span class="v">I</span><sub class="sub">3</sub> &nbsp; 0<sub class="sub">3×18</sub> ]
+        <span class="tag">(4-1)</span>
+      </div>
+      <p>也就是说，位置观测只“看到”状态里的前三项 δp。速度量测同理，H<sub>v</sub> = [0 I₃ 0…]。量测噪声阵直接取 GNSS 解算给出的标准差：</p>
+      <div class="formula">
+        <span class="v">R</span><sub class="sub">p</sub> <span class="op">=</span>
+        diag( σ<sub class="sub">N</sub><sup class="sup">2</sup>, σ<sub class="sub">E</sub><sup class="sup">2</sup>, σ<sub class="sub">D</sub><sup class="sup">2</sup> )
+        <span class="tag">(4-2)</span>
+      </div>
+      <p>虽然 H 只含单位阵，看似简单，但通过 F 矩阵的耦合，位置误差会关联到姿态误差与零偏——滤波器由此<strong>间接</strong>估计出陀螺和加速度计的零偏。</p>
+
+      <h2 class="sec" id="lever"><span class="num">4.4</span>杆臂补偿与时间同步</h2>
+      <p>GNSS 天线和 IMU 不在同一点，载体转动时两者速度不同。若不补偿，转弯会产生米级的虚假位置跳变：</p>
+      <div class="formula">
+        <span class="v">p</span><sub class="sub">GNSS</sub> <span class="op">=</span>
+        <span class="v">p</span><sub class="sub">IMU</sub> <span class="op">+</span>
+        C<sub class="sub">b</sub><sup class="sup">n</sup> <span class="v">l</span><sup class="sup">b</sup>
+        <span class="tag">(4-3)</span>
+      </div>
+      <p>其中 l<sup>b</sup> 是天线相对 IMU 的杆臂向量。KF-GINS 在配置文件中以 <code>antlever</code> 给出。时间同步同样关键：GNSS 时刻通常落在两个 IMU 采样之间，需要对 IMU 增量做内插，把状态对齐到观测时刻再更新。</p>
+
+      <div class="callout callout--intuition">
+        <span class="callout__label">直觉</span>
+        <p>组合导航的时间尺度：IMU 200 Hz 递推，GNSS 可能只有 1 Hz。滤波器在两个 GNSS 之间靠惯导“撑住”，GNSS 到达时做一次修正。这也是为什么 GNSS 短暂失锁时，系统仍能平滑输出——只是零偏补偿会慢慢退化。</p>
+      </div>
+
+      <h2 class="sec" id="result"><span class="num">4.5</span>组合之后会发生什么</h2>
+      <p>运行 KF-GINS 的示例数据，对比纯惯导与组合导航，你会看到三个典型现象：</p>
+      <ul class="list">
+        <li><strong>位置误差被“拉回”。</strong>纯惯导误差随时间二次增长；组合后误差稳定在 GNSS 精度附近（分米到米级）。</li>
+        <li><strong>姿态误差收敛。</strong>虽然 GNSS 不直接测姿态，但通过速度/位置观测可观测出失准角，航向误差显著减小。</li>
+        <li><strong>零偏被估计。</strong>陀螺与加速度计零偏的估计曲线逐渐稳定，并可反馈到原始数据补偿。</li>
+      </ul>
+
+      <h2 class="sec" id="tight"><span class="num">4.6</span>紧组合与更深的方向</h2>
+      <p>松组合把 GNSS 当作黑盒。紧组合（tightly coupled）直接使用伪距、伪距率等原始观测，在卫星数少于 4 颗时仍能工作，抗遮挡能力更强。再往上是深组合（ultra-tight），把 GNSS 跟踪环路与 INS 耦合。本站的 KF-GINS 实现松组合，作为从零入门的完整闭环。</p>
+
+    </article>
+
+    <div class="pager">
+      <a href="kalman.html"><span class="lbl">← 上一章</span><span class="ttl">卡尔曼滤波</span></a>
+      <a class="next" href="practice.html"><span class="lbl">下一章 →</span><span class="ttl">动手实现 KF-GINS</span></a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div><div class="mono">惯导 · 从零开始 / CH.04</div><div>松组合：GNSS 位置/速度作为量测，EKF 估计 21 维误差状态。</div></div>
+      <div><a href="glossary.html">术语与参考文献 →</a></div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

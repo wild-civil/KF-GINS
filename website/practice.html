@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>动手实现 KF-GINS · 惯导从零</title>
+<meta name="description" content="KF-GINS 工程结构、关键类与数据流、编译运行、配置文件与数据格式，以及结果分析与自测。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="practice">
+<aside class="rail" aria-label="章节导轨"></aside>
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>06</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>BUILD · CMAKE</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+  <div class="wrap wrap--narrow">
+    <header class="page-head">
+      <p class="kicker">CHAPTER 05 · PRACTICE</p>
+      <h1>动手实现：<br>从公式到可运行的程序</h1>
+      <p class="lede">
+        前四章建立的模型，会在这一章变成一个能跑的 C++ 工程。
+        我们以开源的 KF-GINS 为参照，沿着主循环把数据、算法与滤波器串起来。
+      </p>
+    </header>
+
+    <article class="prose">
+
+      <h2 class="sec" id="structure"><span class="num">5.1</span>工程结构</h2>
+      <p>KF-GINS 用 CMake 管理，核心目录分工清晰：</p>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>KF-GINS / 目录结构</div>
+        <pre><span class="cm">KF-GINS</span>
+├── src
+│   ├── <span class="ty">common</span>       <span class="cm"># 数学与常量：angle / earth / rotation / types</span>
+│   ├── <span class="ty">fileio</span>       <span class="cm"># IMU / GNSS 文件读取与结果保存</span>
+│   ├── <span class="ty">kf-gins</span>      <span class="cm"># 核心：机械编排、组合引擎、滤波</span>
+│   │   ├── insmech.cpp        <span class="cm"># 姿态/速度/位置更新</span>
+│   │   ├── gi_engine.cpp      <span class="cm"># 组合导航主引擎</span>
+│   │   └── kf_gins_types.h    <span class="cm"># PVA / IMU / GNSS / 状态结构</span>
+│   └── kf_gins.cpp   <span class="cm"># 程序入口：读取配置、驱动主循环</span>
+├── dataset           <span class="cm"># 示例 IMU / GNSS / 真值</span>
+├── config            <span class="cm"># 参数文件 kf-gins.yaml</span>
+└── CMakeLists.txt</pre>
+      </div>
+
+      <h2 class="sec" id="classes"><span class="num">5.2</span>关键类与数据流</h2>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>类型 / 类</th><th>职责</th><th>关键成员</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">PVA</td><td>一个时刻的导航状态</td><td>pos、vel、att（四元数 + DCM + 欧拉角）</td></tr>
+            <tr><td class="mono">IMU</td><td>一次采样增量</td><td>dtheta（角增量）、dvel（速度增量）、dt</td></tr>
+            <tr><td class="mono">GNSS</td><td>一次卫星观测</td><td>经纬高、速度、位置标准差、时间</td></tr>
+            <tr><td class="mono">INSMech</td><td>纯机械编排</td><td>insMech / attUpdate / velUpdate / posUpdate</td></tr>
+            <tr><td class="mono">GIEngine</td><td>组合导航引擎</td><td>addImuData、addGnssData、newImuProcess、滤波与反馈</td></tr>
+            <tr><td class="mono">KalmanFilter</td><td>21 维 EKF</td><td>Phi、Q、H、R、P、x；timeUpdate / measurementUpdate</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>主循环在 <code>kf_gins.cpp</code> 里：按时间顺序取 IMU 与 GNSS，谁先到就处理谁。IMU 到达时做机械编排与滤波预测；GNSS 到达时做量测更新，并把估计出的零偏反馈回去。</p>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>kf_gins.cpp · 主循环（简化）</div>
+        <pre><span class="kw">while</span> (imu_loader.hasData() || gnss_loader.hasData()) {
+    <span class="kw">if</span> (下一帧是 IMU) {
+        engine.<span class="fn">addImuData</span>(imu);
+        engine.<span class="fn">newImuProcess</span>();      <span class="cm">// 编排 + 预测 + 反馈</span>
+        saver.<span class="fn">saveNavResult</span>(engine.<span class="fn">getNavState</span>());
+    } <span class="kw">else</span> {
+        engine.<span class="fn">addGnssData</span>(gnss);      <span class="cm">// 到达时触发量测更新</span>
+    }
+}</pre>
+      </div>
+
+      <h2 class="sec" id="build"><span class="num">5.3</span>编译与运行</h2>
+      <p>依赖 Eigen3、abseil-cpp、yaml-cpp，仓库已在 <code>ThirdParty</code> 中附带。Linux / macOS 下：</p>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>bash · Linux / macOS</div>
+        <pre><span class="cm"># 依赖</span>
+sudo apt install cmake build-essential
+
+<span class="cm"># 编译</span>
+<span class="kw">cd</span> KF-GINS &amp;&amp; mkdir build &amp;&amp; <span class="kw">cd</span> build
+cmake .. -DCMAKE_BUILD_TYPE=Release
+make -j8
+
+<span class="cm"># 运行示例数据（文件路径来自 yaml）</span>
+<span class="kw">cd</span> .. &amp;&amp; ./bin/KF-GINS ./dataset/kf-gins.yaml</pre>
+      </div>
+      <p>Windows 下用 MSVC + CMake（或在 VS Code 中），产物在 <code>bin/Release</code>：</p>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>PowerShell · Windows</div>
+        <pre>.\bin\Release\KF-GINS.exe .\dataset\kf-gins.yaml</pre>
+      </div>
+      <div class="callout callout--warn">
+        <span class="callout__label">注意</span>
+        <p>Windows 下数据与配置的路径中<b>不要包含中文</b>，否则文件打开可能失败。另外请在仓库根目录运行，保证 yaml 里的相对路径有效。</p>
+      </div>
+
+      <h2 class="sec" id="config"><span class="num">5.4</span>配置：初始状态与 IMU 噪声</h2>
+      <p>初始对准在 KF-GINS 中是“给定初值”方式，必须提供初始位置、速度、姿态及其标准差，以及 IMU 噪声参数：</p>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>dataset/kf-gins.yaml（节选）</div>
+        <pre>imupath:  <span class="st">"./dataset/Leador-A15.txt"</span>
+gnsspath: <span class="st">"./dataset/GNSS-RTK.txt"</span>
+imudatarate: <span class="nu">200</span>
+
+initpos: [ <span class="nu">30.444787</span>, <span class="nu">114.471863</span>, <span class="nu">20.899</span> ]   <span class="cm"># 纬度 经度 高程</span>
+initvel: [ <span class="nu">0.0</span>, <span class="nu">0.0</span>, <span class="nu">0.0</span> ]
+initatt: [ <span class="nu">0.854</span>, <span class="nu">-2.035</span>, <span class="nu">185.702</span> ]              <span class="cm"># 横滚 俯仰 航向</span>
+
+initposstd: [ <span class="nu">0.005</span>, <span class="nu">0.004</span>, <span class="nu">0.008</span> ]            <span class="cm"># m</span>
+initvelstd: [ <span class="nu">0.003</span>, <span class="nu">0.004</span>, <span class="nu">0.004</span> ]            <span class="cm"># m/s</span>
+initattstd: [ <span class="nu">0.003</span>, <span class="nu">0.003</span>, <span class="nu">0.015</span> ]            <span class="cm"># deg</span></pre>
+      </div>
+
+      <h2 class="sec" id="format"><span class="num">5.5</span>数据格式</h2>
+      <p>理解输入输出格式，才能换成自己的数据：</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>文件</th><th>列</th><th>内容</th><th>单位</th></tr></thead>
+          <tbody>
+            <tr><td>IMU</td><td>1 / 2–4 / 5–7</td><td>周内秒 / 角增量 XYZ / 速度增量 XYZ</td><td>s / rad / m/s</td></tr>
+            <tr><td>GNSS</td><td>1 / 2–4 / 5–7</td><td>周内秒 / 纬度 经度 高 / 标准差 NED</td><td>s / deg / m</td></tr>
+            <tr><td>导航结果</td><td>1–2 / 3–5 / 6–8 / 9–11</td><td>周 秒 / 位置 / 速度 / 姿态</td><td>—</td></tr>
+            <tr><td>真值</td><td>同上</td><td>用于误差统计的参考轨迹</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>更多公开数据集可参考 <em>awesome-gins-datasets</em>，按同样格式即可直接跑通。</p>
+
+      <h2 class="sec" id="debug"><span class="num">5.6</span>结果分析与调试</h2>
+      <p>程序会输出导航结果、IMU 误差、状态标准差等文本文件。建议按这个顺序检查：</p>
+      <ol class="list">
+        <li>先用纯机械编排（不组合）跑一遍，确认姿态与轨迹的大致形状正确——错了通常是坐标系或单位问题。</li>
+        <li>与 <code>truth.nav</code> 逐时刻做差，画出位置、速度、姿态误差曲线，观察是否出现舒勒周期振荡。</li>
+        <li>打开组合导航，检查 GNSS 更新时刻误差是否被拉回、零偏估计是否收敛。</li>
+        <li>如果滤波发散：优先检查 Q、R 的量级是否与物理参数匹配，再检查 H 矩阵与状态顺序是否一致。</li>
+      </ol>
+
+      <h2 class="sec" id="quiz"><span class="num">5.7</span>自测：五道题检验掌握程度</h2>
+      <p>点击你认为正确的选项，页面会立即给出反馈与解析。</p>
+
+      <div class="quiz">
+        <div class="quiz__item">
+          <p class="quiz__q"><span class="qn">Q1</span>载体静止在水平地面，采用 NED 导航系（地向为正）时，加速度计 D 轴的读数约为？</p>
+          <div class="quiz__opts">
+            <button class="quiz__opt" data-correct="0"><span class="idx">A</span>0</button>
+            <button class="quiz__opt" data-correct="1"><span class="idx">B</span>+g（约 9.8 m/s²）</button>
+            <button class="quiz__opt" data-correct="0"><span class="idx">C</span>−g（约 −9.8 m/s²）</button>
+          </div>
+          <div class="quiz__exp">加速度计测量的是比力。静止时地面支撑力与重力平衡，比力方向向上，而 D 轴指向地，因此沿 D 轴的读数约为 +g。</div>
+        </div>
+
+        <div class="quiz__item">
+          <p class="quiz__q"><span class="qn">Q2</span>姿态更新时，为什么要从陀螺测量中减去 C<sub>n</sub><sup>b</sup>ω<sub>in</sub><sup>n</sup>？</p>
+          <div class="quiz__opts">
+            <button class="quiz__opt" data-correct="0"><span class="idx">A</span>为了补偿陀螺零偏</button>
+            <button class="quiz__opt" data-correct="0"><span class="idx">B</span>为了消除地球自转带来的测量偏差</button>
+            <button class="quiz__opt" data-correct="1"><span class="idx">C</span>因为我们要求的是 b 系相对 n 系的转动，而非相对惯性系</button>
+          </div>
+          <div class="quiz__exp">ω<sub>ib</sub><sup>b</sup> 是相对惯性系的转动，而姿态 C<sub>b</sub><sup>n</sup> 描述的是 b 相对 n 的关系，因此必须扣掉导航系自身的转动 ω<sub>in</sub><sup>n</sup>。</div>
+        </div>
+
+        <div class="quiz__item">
+          <p class="quiz__q"><span class="qn">Q3</span>双子样圆锥误差补偿中，交叉项的系数是？</p>
+          <div class="quiz__opts">
+            <button class="quiz__opt" data-correct="0"><span class="idx">A</span>1/2</button>
+            <button class="quiz__opt" data-correct="1"><span class="idx">B</span>1/12</button>
+            <button class="quiz__opt" data-correct="0"><span class="idx">C</span>1/24</button>
+          </div>
+          <div class="quiz__exp">双子样圆锥补偿为 φ = Δθ₁ + Δθ₂ + (1/12) Δθ₁×Δθ₂；划桨补偿的交叉项同样带 1/12 系数。</div>
+        </div>
+
+        <div class="quiz__item">
+          <p class="quiz__q"><span class="qn">Q4</span>本项目 EKF 的 21 维误差状态<strong>不包含</strong>以下哪一项？</p>
+          <div class="quiz__opts">
+            <button class="quiz__opt" data-correct="0"><span class="idx">A</span>陀螺零偏</button>
+            <button class="quiz__opt" data-correct="0"><span class="idx">B</span>姿态误差</button>
+            <button class="quiz__opt" data-correct="1"><span class="idx">C</span>GNSS 接收机钟差</button>
+          </div>
+          <div class="quiz__exp">21 维状态包括位置、速度、姿态、两类零偏与两类尺度因子。钟差属于紧组合中才引入的 GNSS 状态，松组合不包含。</div>
+        </div>
+
+        <div class="quiz__item">
+          <p class="quiz__q"><span class="qn">Q5</span>以 GNSS 位置为观测的松组合，其量测矩阵 H<sub>p</sub> 应为？</p>
+          <div class="quiz__opts">
+            <button class="quiz__opt" data-correct="1"><span class="idx">A</span>[ I₃  0₃×₁₈ ]</button>
+            <button class="quiz__opt" data-correct="0"><span class="idx">B</span>[ 0₃  I₃  0₃×₁₅ ]</button>
+            <button class="quiz__opt" data-correct="0"><span class="idx">C</span>21×21 单位阵</button>
+          </div>
+          <div class="quiz__exp">位置观测只直接对应状态中的前三项 δp，因此 H<sub>p</sub> = [I₃ 0₃×₁₈]；速度观测才对应第 4–6 项。</div>
+        </div>
+
+        <div class="quiz__score">
+          <span>得分 / SCORE</span>
+          <b>0 / 5</b>
+        </div>
+      </div>
+
+    </article>
+
+    <div class="pager">
+      <a href="gnss-ins.html"><span class="lbl">← 上一章</span><span class="ttl">GNSS/INS 组合导航</span></a>
+      <a class="next" href="glossary.html"><span class="lbl">下一站 →</span><span class="ttl">术语表 · 公式速查</span></a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div><div class="mono">惯导 · 从零开始 / CH.05</div><div>实现参照 KF-GINS（i2Nav, WHU，GPLv3）。</div></div>
+      <div><a href="glossary.html">术语与参考文献 →</a></div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>卡尔曼滤波 · 惯导从零</title>
+<meta name="description" content="从最小二乘到卡尔曼滤波、扩展卡尔曼滤波；误差状态滤波的 21 维状态转移矩阵、离散化与反馈校正。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="kalman">
+<aside class="rail" aria-label="章节导轨"></aside>
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>04</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>EKF · 21 STATES</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+  <div class="wrap wrap--narrow">
+    <header class="page-head">
+      <p class="kicker">CHAPTER 03 · ESTIMATION</p>
+      <h1>卡尔曼滤波</h1>
+      <p class="lede">
+        惯导负责“猜”，观测负责“校准”。卡尔曼滤波给出二者之间最优的加权方式：
+        相信模型多少、相信观测多少，由各自的协方差说话。
+      </p>
+    </header>
+
+    <article class="prose">
+
+      <h2 class="sec" id="idea"><span class="num">3.1</span>核心思想：用不确定性做加权</h2>
+      <p>有两个关于位置的估计：预测值 x̂⁻（来自惯导积分）和观测值 z（来自 GNSS），各自有不确定度 P⁻ 与 R。最优估计不是二选一，而是按方差的倒数加权：</p>
+      <div class="formula">
+        <span class="v">x̂</span> <span class="op">=</span>
+        <span class="v">x̂</span><sup class="sup">−</sup> <span class="op">+</span>
+        <span class="v">K</span> ( <span class="v">z</span> <span class="op">−</span> <span class="v">H</span><span class="v">x̂</span><sup class="sup">−</sup> )
+        <span style="padding-left:1.2em"></span>
+        <span class="v">K</span> <span class="op">=</span>
+        <span class="v">P</span><sup class="sup">−</sup><span class="v">H</span><sup class="sup">T</sup>(<span class="v">H</span><span class="v">P</span><sup class="sup">−</sup><span class="v">H</span><sup class="sup">T</sup> <span class="op">+</span> <span class="v">R</span>)<sup class="sup">−1</sup>
+        <span class="tag">(3-1)</span>
+      </div>
+      <p>这就是卡尔曼增益 K。当观测很准（R 小），K 接近使估计贴近观测；当观测很噪（R 大），K 接近 0，更信任预测。</p>
+
+      <h2 class="sec" id="kf"><span class="num">3.2</span>标准卡尔曼滤波的五个方程</h2>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>KF · 预测与更新</div>
+        <pre><span class="cm">// ── 预测（时间更新）</span>
+x⁻ = Φ x
+P⁻ = Φ P Φᵀ + Q
+
+<span class="cm">// ── 更新（量测更新）</span>
+K  = P⁻ Hᵀ (H P⁻ Hᵀ + R)⁻¹
+x  = x⁻ + K (z − H x⁻)
+P  = (I − K H) P⁻</pre>
+      </div>
+      <p>Φ 是状态转移矩阵，Q 是过程噪声协方差，H 是量测矩阵，R 是量测噪声协方差。整个滤波器就是这五行在循环，难点全在<strong>如何为具体系统写出 Φ、Q、H</strong>。</p>
+
+      <h2 class="sec" id="ekf"><span class="num">3.3</span>为什么要扩展卡尔曼滤波</h2>
+      <p>惯导的力学方程是非线性的：姿态矩阵乘比力、重力随纬度变化、四元数更新……标准 KF 只适用于线性系统。扩展卡尔曼滤波（EKF）在每一步的估计点附近做一阶泰勒展开：</p>
+      <div class="formula">
+        <span class="v">f</span>(<span class="v">x</span>) <span class="op">≈</span>
+        <span class="v">f</span>(<span class="v">x̂</span>) <span class="op">+</span>
+        <span class="v">F</span>(<span class="v">x</span> <span class="op">−</span> <span class="v">x̂</span>)
+        <span style="padding-left:1.2em"></span>
+        <span class="v">F</span> <span class="op">=</span> ∂<span class="v">f</span>/∂<span class="v">x</span> |<sub class="sub">x=x̂</sub>
+        <span class="tag">(3-2)</span>
+      </div>
+      <p>用雅可比矩阵 F 近似系统矩阵，其余步骤与线性 KF 相同。</p>
+
+      <h3 class="sub">误差状态 EKF 的巧处</h3>
+      <p>直接对 21 维全状态滤波会有两个问题：姿态的四元数需要归一化约束；非线性强，线性化误差大。误差状态 EKF 把状态拆成“名义状态 + 误差状态”，只对<strong>小量的误差</strong>做线性化：</p>
+      <div class="formula">
+        <span class="v">x</span> <span class="op">=</span> <span class="v">x̂</span> <span class="op">⊕</span> δ<span class="v">x</span>,
+        <span style="padding-left:0.6em"></span>
+        δ<span class="v">x</span> ~ N(0, <span class="v">P</span>)
+        <span style="padding-left:1.4em"></span>
+        δ<span class="v">ẋ</span> <span class="op">=</span> <span class="v">F</span> δ<span class="v">x</span> <span class="op">+</span> <span class="v">G</span><span class="v">w</span>
+        <span class="tag">(3-3)</span>
+      </div>
+      <p>误差量级在 10⁻³～10⁻⁶，线性化非常准确；姿态误差用旋转矢量 φ 表示，不破坏正交性；每次更新后把误差反馈给名义状态，再把 δx 清零——这叫<strong>闭环（feedback）滤波</strong>。</p>
+
+      <h2 class="sec" id="f"><span class="num">3.4</span>21 维状态转移矩阵的结构</h2>
+      <p>把误差微分方程写成线性形式 δẋ = F δx，F 是一个 21×21 的分块矩阵。它的物理含义如下（只列非零块）：</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>行 \ 列</th><th>δp</th><th>δv</th><th>φ</th><th>b_g</th><th>b_a</th><th>s_g / s_a</th></tr></thead>
+          <tbody>
+            <tr><td>δp</td><td>0</td><td>I₃</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+            <tr><td>δv</td><td>重力梯度</td><td>哥氏/向心</td><td>−[f<sup>n</sup>×]</td><td>0</td><td>−C<sub>b</sub><sup>n</sup></td><td>−C<sub>b</sub><sup>n</sup>[f<sup>b</sup>×]</td></tr>
+            <tr><td>φ</td><td>0</td><td>0</td><td>−[ω<sub>in</sub><sup>n</sup>×]</td><td>−C<sub>b</sub><sup>n</sup></td><td>0</td><td>−C<sub>b</sub><sup>n</sup>[ω<sup>b</sup>×]</td></tr>
+            <tr><td>b_g / b_a / s</td><td>0</td><td>0</td><td>0</td><td colspan="3">一阶 GM：−1/T<sub>c</sub></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>最要紧的两项：<b>δv 行对 φ 的 −[f<sup>n</sup>×]</b>（姿态误差通过比力耦合进速度），以及 <b>φ 行对 b<sub>g</sub> 的 −C<sub>b</sub><sup>n</sup></b>（陀螺零偏直接驱动姿态误差）。它们让滤波器能“从位置漂移反推零偏”。</p>
+
+      <h2 class="sec" id="discrete"><span class="num">3.5</span>离散化：把连续 F 变成 Φ</h2>
+      <p>F 是连续的，而滤波器按 IMU 采样周期 Δt 运行，需要离散状态转移矩阵。工程上常用二阶截断：</p>
+      <div class="formula">
+        <span class="v">Φ</span><sub class="sub">k</sub> <span class="op">=</span>
+        e<sup class="sup">FΔt</sup> <span class="op">≈</span>
+        <span class="v">I</span> <span class="op">+</span> <span class="v">F</span>Δt <span class="op">+</span>
+        ½<span class="v">F</span><sup class="sup">2</sup>Δt<sup class="sup">2</sup>
+        <span class="tag">(3-4)</span>
+      </div>
+      <p>过程噪声协方差用一阶近似 Q<sub>d</sub> ≈ G Q<sub>c</sub> G<sup>T</sup> Δt（白噪声），GM 过程则需按 (2-4) 单独离散。Δt 越小，截断误差越小；本项目 Δt = 5 ms，二阶已足够。</p>
+
+      <h2 class="sec" id="demo"><span class="num">3.6</span>亲眼看一下滤波</h2>
+      <p>下面是一个简化的一维示例：红色点是带噪观测，虚线是真实值，青色是卡尔曼输出。拖动滑块改变过程噪声 Q 与量测噪声 R，观察滤波结果与 RMSE 的变化。</p>
+
+      <div class="demo demo--flush">
+        <div class="demo__head">
+          <span>INTERACTIVE · 一维卡尔曼滤波</span>
+          <span class="live">Q / R 可调</span>
+        </div>
+        <div class="kfdemo">
+          <canvas id="kfCanvas"></canvas>
+        </div>
+        <div class="kf-controls">
+          <div class="slider-row">
+            <label>过程噪声 Q<input type="range" id="slQ" min="-30" max="20" value="-6" step="1"><b>LOG Q</b></label>
+          </div>
+          <div class="slider-row">
+            <label>量测噪声 R<input type="range" id="slR" min="-20" max="30" value="8" step="1"><b>LOG R</b></label>
+          </div>
+        </div>
+        <div class="kf-readout">
+          <span>RMSE 滤波 <b id="kfRmse">—</b></span>
+          <span>RMSE 原始 <b class="amber" id="kfRmseRaw">—</b></span>
+          <span>样本 <b id="kfN">—</b></span>
+        </div>
+      </div>
+      <p><strong>怎么读这张图：</strong>Q 太小，滤波器反应迟钝、跟不上真实变化；Q 太大，输出过于跟随噪声。最优的 Q/R 比例，正是模型与观测可信度的平衡。真实惯导系统中的 Q、R 由 IMU 噪声参数与 GNSS 精度给出，而不是手调。</p>
+
+      <div class="callout callout--warn">
+        <span class="callout__label">陷阱</span>
+        <p>数值实现中，P 矩阵必须保持对称正定。建议每步更新后强制对称化 (P + Pᵀ)/2；必要时用 Joseph 形式更新 P，避免长时间运行后出现负特征值导致滤波发散。</p>
+      </div>
+
+    </article>
+
+    <div class="pager">
+      <a href="errors.html"><span class="lbl">← 上一章</span><span class="ttl">IMU 误差建模</span></a>
+      <a class="next" href="gnss-ins.html"><span class="lbl">下一章 →</span><span class="ttl">GNSS/INS 组合导航</span></a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div><div class="mono">惯导 · 从零开始 / CH.03</div><div>误差状态 EKF · φ 角模型 · 闭环反馈校正。</div></div>
+      <div><a href="glossary.html">术语与参考文献 →</a></div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

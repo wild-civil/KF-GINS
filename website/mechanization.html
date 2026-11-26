@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>捷联惯导解算 · 惯导从零</title>
+<meta name="description" content="捷联惯导的姿态、速度、位置微分方程，等效旋转矢量与四元数更新，圆锥误差与划桨误差的双子样补偿。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="mechanization">
+<aside class="rail" aria-label="章节导轨"></aside>
+<div class="scroll-prog"><i></i></div>
+
+<header class="topbar">
+  <div class="topbar__crumb">惯导 / 从零 <b>02</b></div>
+  <div class="topbar__status"><span class="dot-live"></span><span>MECHANIZATION · 200 Hz</span></div>
+  <div class="topbar__prog"></div>
+</header>
+
+<main class="main">
+  <div class="wrap wrap--narrow">
+    <header class="page-head">
+      <p class="kicker">CHAPTER 01 · MECHANIZATION</p>
+      <h1>捷联惯导解算</h1>
+      <p class="lede">
+        捷联（strapdown）意味着 IMU 直接固连在载体上，没有物理稳定平台。姿态、速度、位置三条微分方程，
+        每个采样周期递推一次——这就是惯导的“心跳”。
+      </p>
+    </header>
+
+    <article class="prose">
+
+      <h2 class="sec" id="loop"><span class="num">1.1</span>解算回路总览</h2>
+      <p>每个 IMU 采样周期（本站按 200 Hz，即 Δt = 5 ms）执行同一组运算：</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>顺序</th><th>环节</th><th>输入</th><th>输出</th></tr></thead>
+          <tbody>
+            <tr><td>①</td><td>误差补偿</td><td>原始角增量 / 速度增量</td><td>扣除零偏、尺度因子后的增量</td></tr>
+            <tr><td>②</td><td>姿态更新</td><td>角增量 + 上一时刻四元数</td><td>当前 C<sub>b</sub><sup>n</sup>、四元数</td></tr>
+            <tr><td>③</td><td>速度更新</td><td>速度增量 + 姿态 + 重力/哥氏</td><td>当前速度 v<sup>n</sup></td></tr>
+            <tr><td>④</td><td>位置更新</td><td>前后时刻速度</td><td>纬度 / 经度 / 高程</td></tr>
+            <tr><td>⑤</td><td>滤波与反馈</td><td>GNSS 观测（若到达）</td><td>修正状态、反馈零偏</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>注意 ③ 用到的姿态应当是<em>本周期开始前</em>的姿态（或在周期内取平均），这一细节决定了速度更新的精度阶数。</p>
+
+      <h2 class="sec" id="attitude"><span class="num">1.2</span>姿态更新：从角速度到四元数</h2>
+      <p>陀螺仪的原始输出是角增量 Δθ（单位时间内的积分），而不是角速度。理想情况下，b 系相对 n 系的转动可以用一个等效旋转矢量 φ 表示，然后用它把四元数往前推：</p>
+      <div class="formula">
+        <span class="v">q</span><sub class="sub">k</sub> <span class="op">=</span>
+        <span class="v">q</span><sub class="sub">k−1</sub> ⊗
+        [ cos(‖φ‖/2), <span class="v">φ</span><sup class="sup">T</sup>/‖φ‖ · sin(‖φ‖/2) ]<sup class="sup">T</sup>
+        <span class="tag">(1-1)</span>
+      </div>
+      <p>这里 φ 是<strong>b 系相对 n 系</strong>在本周期内的等效旋转矢量，因此需要先扣除导航系转动：</p>
+      <div class="formula">
+        <span class="v">φ</span><sub class="sub">nb</sub><sup class="sup">b</sup> <span class="op">=</span>
+        Δ<span class="v">θ</span><sup class="sup">b</sup>
+        <span class="op">−</span> C<sub class="sub">n</sub><sup class="sup">b</sup>(<span class="v">ω</span><sub class="sub">in</sub><sup class="sup">n</sup>)Δt
+        <span class="tag">(1-2)</span>
+      </div>
+      <p>工程实现中 ‖φ‖ 很小时直接取一阶近似即可，不必开方求 sin。用四元数而不是欧拉角，正是为了避免 ±90° 的奇异。</p>
+
+      <div class="callout callout--intuition">
+        <span class="callout__label">直觉</span>
+        <p>姿态更新本质是“把上一帧的朝向，按这一帧转过的角度再转一次”。难点不在公式，而在于<strong>转轴与参考系</strong>：是 b 相对 n，还是 n 相对 b？矩阵是 C<sub>b</sub><sup>n</sup> 还是 C<sub>n</sub><sup>b</sup>？写代码时务必用测试用例验证。</p>
+      </div>
+
+      <h2 class="sec" id="coning"><span class="num">1.3</span>圆锥误差与双子样补偿</h2>
+      <p>如果载体同时绕两个正交轴振动，两个方向的角增量会交替出现，简单相加会漏掉一个与叉乘有关的二阶项，长期积分出虚假的姿态漂移——这就是<strong>圆锥误差（coning error）</strong>。</p>
+      <p>把采样周期内的角增量分成前后两个子样 Δθ<sub>1</sub>、Δθ<sub>2</sub>，旋转矢量可修正为：</p>
+      <div class="formula">
+        <span class="v">φ</span> <span class="op">=</span>
+        Δ<span class="v">θ</span><sub class="sub">1</sub> <span class="op">+</span> Δ<span class="v">θ</span><sub class="sub">2</sub>
+        <span class="op">+</span>
+        <span style="color:#43d9b4">(1/12)</span> Δ<span class="v">θ</span><sub class="sub">1</sub> × Δ<span class="v">θ</span><sub class="sub">2</sub>
+        <span class="tag">(1-3)</span>
+      </div>
+      <p>其中 1/12 是双子样圆锥补偿系数。采样子样越多（三子样、四子样），系数不同，精度更高但计算量增加。KF-GINS 采用双子样。</p>
+
+      <h2 class="sec" id="velocity"><span class="num">1.4</span>速度更新</h2>
+      <p>速度微分方程来自第 0 章的 (0-8)。在一个采样周期内积分，得到速度增量：</p>
+      <div class="formula">
+        <span class="v">v</span><sub class="sub">k</sub><sup class="sup">n</sup> <span class="op">=</span>
+        <span class="v">v</span><sub class="sub">k−1</sub><sup class="sup">n</sup>
+        <span class="op">+</span> C<sub class="sub">b</sub><sup class="sup">n</sup> Δ<span class="v">V</span><sub class="sub">sf</sub><sup class="sup">n</sup>
+        <span class="op">−</span> (2<span class="v">ω</span><sub class="sub">ie</sub><sup class="sup">n</sup> + <span class="v">ω</span><sub class="sub">en</sub><sup class="sup">n</sup>) × <span class="v">v</span><sup class="sup">n</sup> Δt
+        <span class="op">+</span> <span class="v">g</span><sup class="sup">n</sup> Δt
+        <span class="tag">(1-4)</span>
+      </div>
+      <p>加速度计给的是速度增量 ΔV，但它在 b 系里测得，且周期内 b 系还在转。转换到 n 系时，除了直接投影，还要补偿两种二阶效应：</p>
+      <div class="formula">
+        Δ<span class="v">V</span><sub class="sub">sf</sub><sup class="sup">n</sup> <span class="op">=</span>
+        C<sub class="sub">b</sub><sup class="sup">n</sup>(k−1) ·
+        [ Δ<span class="v">V</span> <span class="op">+</span> ½ Δ<span class="v">θ</span> × Δ<span class="v">V</span>
+        <span class="op">+</span> <span style="color:#43d9b4">(1/12)</span>(Δ<span class="v">θ</span><sub class="sub">1</sub> × Δ<span class="v">V</span><sub class="sub">2</sub> + Δ<span class="v">V</span><sub class="sub">1</sub> × Δ<span class="v">θ</span><sub class="sub">2</sub>) ]
+        <span class="tag">(1-5)</span>
+      </div>
+      <p>式中：第二项 ½ Δθ×ΔV 是<strong>旋转效应</strong>（速度方向随姿态转动）；第三项是<strong>划桨误差（sculling）</strong>补偿，对应加速度计与陀螺的耦合振动。</p>
+
+      <h2 class="sec" id="position"><span class="num">1.5</span>位置更新</h2>
+      <p>位置用前后时刻速度的平均值（梯形积分）推进，精度优于单点欧拉：</p>
+      <div class="formula">
+        <span class="v">L</span><sub class="sub">k</sub> <span class="op">=</span> <span class="v">L</span><sub class="sub">k−1</sub>
+        <span class="op">+</span> ½(<span class="v">v</span><sub class="sub">N,k−1</sub> + <span class="v">v</span><sub class="sub">N,k</sub>) Δt / (R<sub class="sub">M</sub> + h)
+        <span style="padding-left:1.2em"></span>
+        <span class="v">λ</span><sub class="sub">k</sub> <span class="op">=</span> <span class="v">λ</span><sub class="sub">k−1</sub>
+        <span class="op">+</span> ½(<span class="v">v</span><sub class="sub">E,k−1</sub> + <span class="v">v</span><sub class="sub">E,k</sub>) Δt / [(R<sub class="sub">N</sub> + h) cos L]
+        <span class="tag">(1-6)</span>
+      </div>
+
+      <h2 class="sec" id="code"><span class="num">1.6</span>落到代码里</h2>
+      <p>KF-GINS 把这一整套运算封装为 <code>INSMech::insMech()</code>，内部依次调用姿态、速度、位置更新三个静态函数。核心循环可以抽象成：</p>
+      <div class="code">
+        <div class="code__bar"><span class="fdots"><i></i><i></i><i></i></span>insmech.cpp · 伪代码</div>
+        <pre><span class="cm">// 每个IMU采样执行一次</span>
+<span class="kw">void</span> <span class="fn">insMech</span>(<span class="kw">const</span> <span class="ty">PVA</span>&amp; pvapre, <span class="ty">PVA</span>&amp; pvacur,
+              <span class="kw">const</span> <span class="ty">IMU</span>&amp; imupre, <span class="kw">const</span> <span class="ty">IMU</span>&amp; imucur) {
+    <span class="cm">// ① 姿态更新：四元数 + 圆锥补偿</span>
+    <span class="fn">attUpdate</span>(pvapre, pvacur, imupre, imucur);
+
+    <span class="cm">// ② 速度更新：比力投影 + 旋转/划桨补偿 + 重力/哥氏</span>
+    <span class="fn">velUpdate</span>(pvapre, pvacur, imupre, imucur);
+
+    <span class="cm">// ③ 位置更新：北东地速度梯形积分</span>
+    <span class="fn">posUpdate</span>(pvapre, pvacur, imupre, imucur);
+}</pre>
+      </div>
+      <div class="callout callout--code">
+        <span class="callout__label">实践</span>
+        <p>纯惯导运行 10 分钟，位置误差通常达到数百米甚至公里量级。这不是 bug，而是零偏积分的结果。请保留这段“失败”的输出——第 4 章的组合导航会把它拉回米级。</p>
+      </div>
+
+      <h2 class="sec" id="check"><span class="num">1.7</span>本章自检</h2>
+      <p>合上页面，试着回答：</p>
+      <ul class="list">
+        <li>姿态更新中为什么要扣掉 ω<sub>in</sub><sup>n</sup>？如果漏掉，会产生什么性质的误差？</li>
+        <li>圆锥误差由什么运动激发？为什么单子样无法补偿？</li>
+        <li>速度更新使用前一时刻还是当前时刻的姿态矩阵？原因是什么？</li>
+      </ul>
+
+    </article>
+
+    <div class="pager">
+      <a href="basics.html"><span class="lbl">← 上一章</span><span class="ttl">预备知识：坐标系与姿态</span></a>
+      <a class="next" href="errors.html"><span class="lbl">下一章 →</span><span class="ttl">IMU 误差建模</span></a>
+    </div>
+  </div>
+
+  <footer class="site-foot">
+    <div class="wrap site-foot__inner">
+      <div><div class="mono">惯导 · 从零开始 / CH.01</div><div>解算采用双子样（two-sample）线性模型，含圆锥与划桨补偿。</div></div>
+      <div><a href="glossary.html">术语与参考文献 →</a></div>
+    </div>
+  </footer>
+</main>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
